@@ -1,6 +1,6 @@
 # ShortStack
 
-ShortStack is a small qol mod that makes large currency balances easier to read anywhere where your currency is displayed.
+ShortStack is a small qol mod that makes large currency values easier to read anywhere where your currency is displayed.
 
 A balance of `12,363,567` roubles appears as `12.3 M`. Hover over it to see the exact amount, or left click it to display the full value.
 
