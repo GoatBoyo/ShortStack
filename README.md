@@ -8,13 +8,13 @@ A balance of `12,363,567` roubles appears as `12.3 M`. Hover over it to see the 
 
 - Shorten thousands, millions, and billions using `k`, `M`, and `B`.
 - Show or hide roubles, euros, dollars, GP coins, and Lega medals individually.
-- Remembers your display preferences across screens and game restarts.
+- Remembers your display preferences across different screens and game restarts.
 
 ## Usage
 
 - Hover over a shortened balance to see its exact value.
 - Left click a balance to switch between short and full values for that currency.
-- Highly configurable in the F12 menu.
+- Fully configurable in the F12 menu.
 
 ## Known Limitations
 
