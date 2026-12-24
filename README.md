@@ -22,8 +22,6 @@ A balance of `12,363,567` roubles appears as `12.3 M`. Hover over it to see the 
 
 ## Installation
 
-ShortStack supports SPT 4.1.x and was tested on SPT 4.1.6.
-
 - Drag the BepInEx folder directly into your SPT root directory.
 
 ## Disclaimer
