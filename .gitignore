@@ -1,0 +1,34 @@
+# Local tests
+/tests/
+
+# Build output and release packages
+bin/
+obj/
+artifacts/
+TestResults/
+*.dll
+*.exe
+*.pdb
+*.zip
+*.nupkg
+
+# Local game files, tools and settings
+BepInEx/
+EscapeFromTarkov_Data/
+SPT_Runtime/
+.tools/
+.local/
+.backups/
+*.cfg
+*.log
+.env
+
+# Editors and operating system files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.DotSettings.user
+Thumbs.db
+.DS_Store
