@@ -1,6 +1,6 @@
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Threading;
 using EFT.InventoryLogic;
 using HarmonyLib;
@@ -10,6 +10,8 @@ namespace ShortStack
 {
     internal sealed class MoneyPanelRefresh : MonoBehaviour
     {
+        public MoneyPanelRefresh(System.IntPtr pointer) : base(pointer) { }
+
         private static int _inventoryRevision;
         private int _displayedRevision;
         private Func<bool> _refresh;
@@ -17,8 +19,10 @@ namespace ShortStack
         private int _retriesLeft;
         private bool _refreshOnEnable;
 
+        [HideFromIl2Cpp]
         internal static void InventoryChanged() => Interlocked.Increment(ref _inventoryRevision);
 
+        [HideFromIl2Cpp]
         internal void Configure(Func<bool> refresh)
         {
             _refresh = refresh;
@@ -43,6 +47,7 @@ namespace ShortStack
             }
         }
 
+        [HideFromIl2Cpp]
         private void Refresh(int revision)
         {
             _refreshOnEnable = false;
@@ -53,25 +58,43 @@ namespace ShortStack
         private void OnDestroy() => _refresh = null;
     }
 
-    [HarmonyPatch]
-    internal static class MoneyInventoryChangedPatch
+    [HarmonyPatch(typeof(ItemController), nameof(ItemController.RaiseEvent), typeof(RefreshItemEventArgs))]
+    internal static class ItemRefreshPatch
     {
-        private static IEnumerable<MethodBase> TargetMethods()
-        {
-            yield return typeof(ItemController).GetMethod(nameof(ItemController.RaiseEvent),
-                new[] { typeof(RefreshItemEventArgs) });
-            yield return typeof(ItemController).GetMethod(nameof(ItemController.RaiseAddEvent), new[] { typeof(AddItemEventArgs) });
-            yield return typeof(ItemController).GetMethod(nameof(ItemController.RaiseRemoveEvent), new[] { typeof(RemoveItemEventArgs) });
-        }
+        private static void Prefix(RefreshItemEventArgs __0) => BalanceEvents.Observe(__0);
+    }
 
-        private static void Prefix(object __0)
+    [HarmonyPatch(typeof(ItemController), nameof(ItemController.RaiseAddEvent), typeof(AddItemEventArgs))]
+    internal static class ItemAddedPatch
+    {
+        private static void Prefix(AddItemEventArgs __0) => BalanceEvents.Observe(__0);
+    }
+
+    [HarmonyPatch(typeof(ItemController), nameof(ItemController.RaiseRemoveEvent), typeof(RemoveItemEventArgs))]
+    internal static class ItemRemovedPatch
+    {
+        private static void Prefix(RemoveItemEventArgs __0) => BalanceEvents.Observe(__0);
+    }
+
+    internal static class BalanceEvents
+    {
+        private static int _reportedFailure;
+
+        internal static void Observe(Il2CppSystem.EventArgs args)
         {
-            Item item = __0 is RefreshItemEventArgs refresh ? refresh.Item : (__0 as ItemEventArgs)?.Item;
-            if (item == null || item is ContainerCollection || item.Template == null ||
-                MoneyPanelPresenter.IsBalanceItem(item.TemplateId))
+            try
             {
-                MoneyPanelRefresh.InventoryChanged();
+                Item item = args is RefreshItemEventArgs refresh ? refresh.Item : (args as ItemEventArgs)?.Item;
+                if (item != null && item.TryCast<ContainerCollection>() == null && item.Template != null &&
+                    !CurrencyTotals.IsBalanceItem(item.StringTemplateId))
+                    return;
             }
+            catch (Exception exception)
+            {
+                if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
+                    Plugin.Logger?.LogWarning("Could not filter an inventory event. Refreshing balances. " + exception.Message);
+            }
+            MoneyPanelRefresh.InventoryChanged();
         }
     }
 }

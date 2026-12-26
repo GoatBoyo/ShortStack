@@ -8,21 +8,23 @@ namespace ShortStack
 {
     internal sealed class CurrencyIconCache : MonoBehaviour
     {
+        public CurrencyIconCache(System.IntPtr pointer) : base(pointer) { }
+
         private const int MaxAttempts = 5;
         private const float RequestTimeout = 15f;
 
-        internal static readonly Entry Gp = new Entry(MoneyPanelPresenter.GpCoinTemplateId, "GP coin");
-        internal static readonly Entry Lega = new Entry(MoneyPanelPresenter.LegaMedalTemplateId, "Lega medal");
+        internal static readonly Entry Gp = new Entry(CurrencyTotals.GpCoinId, "GP coin");
+        internal static readonly Entry Lega = new Entry(CurrencyTotals.LegaMedalId, "Lega medal");
+        internal static readonly Entry Bitcoin = new Entry(CurrencyTotals.BitcoinId, "Physical Bitcoin");
         internal static event Action IconReady;
+
+        private void LateUpdate() => Plugin.FlushSettings();
 
         private void Update()
         {
-            Gp.TryLoad();
-            Lega.TryLoad();
-            if (Gp.Icon != null && Lega.Icon != null)
-            {
-                enabled = false;
-            }
+            if (Plugin.Settings.ShowGpCoins.Value) Gp.TryLoad();
+            if (Plugin.Settings.ShowLegaMedals.Value) Lega.TryLoad();
+            if (Plugin.Settings.ShowBitcoins.Value) Bitcoin.TryLoad();
         }
 
         internal sealed class Entry
@@ -49,35 +51,35 @@ namespace ShortStack
                     return;
                 }
 
-                if (_iconRequest != null)
-                {
-                    if (_iconRequest.Sprite != null)
-                    {
-                        Icon = _iconRequest.Sprite;
-                        _iconRequest = null;
-                        _failures = 0;
-                        Plugin.Log?.LogInfo("Preloaded Tarkov's native " + _name + " icon.");
-                        IconReady?.Invoke();
-                        return;
-                    }
-
-                    if (Time.unscaledTime - _requestStartedAt < RequestTimeout)
-                    {
-                        return;
-                    }
-
-                    Failed("sprite request timed out");
-                    return;
-                }
-
-                if (Time.unscaledTime < _nextAttemptAt || !Singleton<EFT.ItemFactory>.Instantiated ||
-                    !Singleton<ItemIconCreator>.Instantiated)
-                {
-                    return;
-                }
-
                 try
                 {
+                    if (_iconRequest != null)
+                    {
+                        if (_iconRequest.Sprite != null)
+                        {
+                            Icon = _iconRequest.Sprite;
+                            _iconRequest = null;
+                            _failures = 0;
+                            Plugin.Logger?.LogInfo("Preloaded Tarkov's native " + _name + " icon.");
+                            IconReady?.Invoke();
+                            return;
+                        }
+
+                        if (Time.unscaledTime - _requestStartedAt < RequestTimeout)
+                        {
+                            return;
+                        }
+
+                        Failed("sprite request timed out");
+                        return;
+                    }
+
+                    if (Time.unscaledTime < _nextAttemptAt || !Singleton<EFT.ItemFactory>.Instantiated ||
+                        !Singleton<ItemIconCreator>.Instantiated)
+                    {
+                        return;
+                    }
+
                     EFT.ItemFactory itemFactory = Singleton<EFT.ItemFactory>.Instance;
                     Item item = itemFactory.CreateItem(
                         itemFactory.NextId,
@@ -100,7 +102,7 @@ namespace ShortStack
                 _failures++;
                 if (_failures == MaxAttempts)
                 {
-                    Plugin.Log?.LogWarning("Could not load " + _name + " icon after " +
+                    Plugin.Logger?.LogWarning("Could not load " + _name + " icon after " +
                         MaxAttempts + " attempts: " + reason + ". Retrying in one minute.");
                     _nextAttemptAt = Time.unscaledTime + 60f;
                     _failures = 0;

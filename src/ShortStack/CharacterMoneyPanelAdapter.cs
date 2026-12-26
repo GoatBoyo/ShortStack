@@ -1,4 +1,8 @@
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
 using System.Collections.Generic;
+using EFT.UI;
+using EFT.UI.Ragfair;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,21 +11,22 @@ namespace ShortStack
 {
     internal sealed class CharacterMoneyPanelAdapter : MonoBehaviour
     {
+        public CharacterMoneyPanelAdapter(System.IntPtr pointer) : base(pointer) { }
+
         private readonly List<OriginalGroup> _originalVisualGroups = new List<OriginalGroup>();
         private bool _showing;
 
-        internal RectTransform NativeAnchor { get; private set; }
-
+        internal RectTransform BalanceEdge { get; private set; }
         internal TMP_Text RoublesLabel { get; private set; }
         internal TMP_Text EurosLabel { get; private set; }
         internal TMP_Text DollarsLabel { get; private set; }
 
+        [HideFromIl2Cpp]
         internal void EnsureInitialized(
             TMP_Text originalRoubles,
             TMP_Text originalEuros,
             TMP_Text originalDollars)
         {
-            NativeAnchor = originalDollars != null ? originalDollars.rectTransform : null;
             if (RoublesLabel == null || EurosLabel == null || DollarsLabel == null)
             {
                 if (originalRoubles == null || originalEuros == null || originalDollars == null)
@@ -29,6 +34,7 @@ namespace ShortStack
                     return;
                 }
 
+                BalanceEdge = FindBalanceEdge(originalDollars);
                 RoublesLabel = CreateOverlayLabel(originalRoubles, "ShortStack_Roubles");
                 EurosLabel = CreateOverlayLabel(originalEuros, "ShortStack_Euros");
                 DollarsLabel = CreateOverlayLabel(originalDollars, "ShortStack_Dollars");
@@ -40,6 +46,23 @@ namespace ShortStack
             }
         }
 
+        [HideFromIl2Cpp]
+        private RectTransform FindBalanceEdge(TMP_Text originalDollars)
+        {
+            if (GetComponentInParent<AddOfferWindow>(true) != null)
+                return originalDollars.rectTransform;
+
+            var stash = GetComponentInParent<SimpleStashPanel>(true);
+            if (stash == null || stash._moneyCountPanel == null || stash._moneyCountPanel.gameObject != gameObject ||
+                GetComponentInParent<InventoryScreen>(true) == null)
+                return null;
+
+            var scroll = stash._stashScroll;
+            if (scroll == null) return null;
+            return scroll.viewport != null ? scroll.viewport : scroll.GetComponent<RectTransform>();
+        }
+
+        [HideFromIl2Cpp]
         internal void ShowOverlay(bool visible)
         {
             if (_showing != visible)
@@ -57,20 +80,15 @@ namespace ShortStack
             }
         }
 
+        [HideFromIl2Cpp]
         private TMP_Text CreateOverlayLabel(TMP_Text source, string objectName)
         {
-            RectTransform sourceRect = source.rectTransform;
-            Vector3 sourceRightCenter = sourceRect.TransformPoint(
-                new Vector3(sourceRect.rect.xMax, sourceRect.rect.center.y, 0f));
-            float sourceWidth = Mathf.Max(1f, sourceRect.rect.width);
-            float sourceHeight = Mathf.Max(1f, sourceRect.rect.height);
-
             GameObject overlayObject = new GameObject(
                 objectName,
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(TextMeshProUGUI),
-                typeof(LayoutElement));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<CanvasRenderer>(),
+                Il2CppType.Of<TextMeshProUGUI>(),
+                Il2CppType.Of<LayoutElement>());
             overlayObject.layer = source.gameObject.layer;
             overlayObject.transform.SetParent(transform, worldPositionStays: false);
             overlayObject.SetActive(true);
@@ -82,9 +100,7 @@ namespace ShortStack
             overlayRect.pivot = new Vector2(1f, 0.5f);
             overlayRect.localRotation = Quaternion.identity;
             overlayRect.localScale = Vector3.one;
-            overlayRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, sourceWidth);
-            overlayRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, sourceHeight);
-            overlayRect.position = sourceRightCenter;
+            overlayRect.anchoredPosition = Vector2.zero;
 
             overlay.alignment = TextAlignmentOptions.MidlineRight;
             overlay.overflowMode = TextOverflowModes.Overflow;
@@ -114,6 +130,7 @@ namespace ShortStack
             return overlay;
         }
 
+        [HideFromIl2Cpp]
         private void RememberOriginalVisualRoot(TMP_Text originalLabel)
         {
             Transform visualRoot = originalLabel.transform;
@@ -128,6 +145,7 @@ namespace ShortStack
             }
         }
 
+        [HideFromIl2Cpp]
         private void RememberStandaloneCurrencySymbols()
         {
             string roubleSymbol = EFT.InventoryLogic.CurrencyUtil.GetCurrencyChar(EFT.InventoryLogic.ECurrencyType.RUB);
@@ -150,11 +168,13 @@ namespace ShortStack
             }
         }
 
+        [HideFromIl2Cpp]
         private bool IsOverlay(TMP_Text candidate)
         {
             return candidate == RoublesLabel || candidate == EurosLabel || candidate == DollarsLabel;
         }
 
+        [HideFromIl2Cpp]
         private void RememberOriginalVisualGroup(GameObject originalVisual)
         {
             if (originalVisual == null)
@@ -174,6 +194,7 @@ namespace ShortStack
             _originalVisualGroups.Add(new OriginalGroup(canvasGroup));
         }
 
+        [HideFromIl2Cpp]
         private static void SetVisible(TMP_Text label, bool visible)
         {
             if (label != null && label.gameObject.activeSelf != visible)

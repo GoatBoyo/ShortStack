@@ -2,36 +2,44 @@ using System;
 
 namespace ShortStack
 {
-    internal readonly struct CurrencyRowAnchor
-    {
-        private readonly float _inset;
-        internal static CurrencyRowAnchor AtGridRight => default;
-
-        internal static float Correction(float target, float actual)
-        {
-            float delta = target - actual;
-            return Math.Abs(delta) > 0.05f ? delta : 0f;
-        }
-
-        internal CurrencyRowAnchor(float frameRight, float initialRight)
-        {
-            _inset = frameRight - initialRight;
-        }
-
-        internal float Resolve(float frameRight, float canvasRight) =>
-            Math.Min(frameRight - _inset, canvasRight - 8f);
-    }
-
     internal struct CurrencyRowLayout
     {
         internal const float Gap = 16f;
+        internal readonly float AnchorX;
+        internal readonly float HeightDelta;
+        internal readonly float CenterY;
         private float _nextRight;
 
-        internal CurrencyRowLayout(float right) => _nextRight = right;
-
-        internal float? Place(bool visible, float width)
+        internal static float? MeasureInset(float panelRight, float edgeRight, float edgeWidth)
         {
-            if (!visible) return null;
+            if (edgeWidth <= 0f || !float.IsFinite(edgeWidth)) return null;
+            float inset = panelRight - edgeRight;
+            return float.IsFinite(inset) ? Math.Max(0f, inset) : null;
+        }
+
+        internal CurrencyRowLayout(bool centered, int left, int right, int top, int bottom, ReadOnlySpan<float> widths,
+            float? measuredInset = null)
+        {
+            centered = centered && !measuredInset.HasValue;
+            AnchorX = centered ? 0.5f : 1f;
+            HeightDelta = -(top + bottom);
+            CenterY = (bottom - top) * 0.5f;
+            _nextRight = -Math.Max(right, measuredInset ?? 0f);
+            if (!centered) return;
+
+            float total = 0f;
+            foreach (float width in widths)
+            {
+                if (width <= 0f) continue;
+                if (total > 0f) total += Gap;
+                total += width;
+            }
+            _nextRight = (total + left - right) * 0.5f;
+        }
+
+        internal float? Place(float width)
+        {
+            if (width <= 0f) return null;
             float right = _nextRight;
             _nextRight -= width + Gap;
             return right;

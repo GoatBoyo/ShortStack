@@ -1,6 +1,7 @@
+using System;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
 using BepInEx.Configuration;
-using EFT.UI;
-using EFT.UI.Ragfair;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,25 +10,24 @@ namespace ShortStack
 {
     internal sealed class CurrencyRowDisplay : MonoBehaviour
     {
+        public CurrencyRowDisplay(System.IntPtr pointer) : base(pointer) { }
+
         private const float GapAfterIcon = 1f;
         private const float MinimumIconSize = 18f;
         private const float MaximumIconSize = 25f;
 
         private IconSlot _gp;
         private IconSlot _lega;
+        private IconSlot _bitcoin;
+        private HorizontalLayoutGroup _panelLayout;
+        private RectTransform _panel;
+        private RectTransform _balanceEdge;
+        private Canvas.WillRenderCanvases _afterLayout;
+        private bool _measurePending;
+        private float? _lastInset;
         private TMP_Text _roublesLabel;
         private TMP_Text _eurosLabel;
         private TMP_Text _dollarsLabel;
-        private RectTransform _coordinateSpace;
-        private RectTransform _nativeAnchor;
-        private Vector3 _rightEndpoint;
-        private RectTransform _edgeFrame;
-        private RectTransform _rightmost;
-        private RectTransform _canvasRect;
-        private CurrencyRowAnchor _anchor;
-        private float _centerOffset;
-        private float _rowHeight;
-        private int _measureFrames;
         private bool _ready;
 
         private void Awake()
@@ -36,24 +36,9 @@ namespace ShortStack
             CurrencyIconCache.IconReady += RefreshIcons;
         }
 
-        private void OnEnable()
-        {
-            _measureFrames = 2;
-            Canvas.willRenderCanvases += AlignRenderedRow;
-            RefreshSettings();
-        }
+        private void OnEnable() => RefreshSettings();
 
-        private void OnDisable() => Canvas.willRenderCanvases -= AlignRenderedRow;
-
-        private void OnRectTransformDimensionsChange() => _measureFrames = 2;
-
-        private void LateUpdate()
-        {
-            if (!_ready || _measureFrames == 0) return;
-            _measureFrames--;
-            if (MeasureGeometry()) RefreshLayout();
-        }
-
+        [HideFromIl2Cpp]
         private void RefreshSettings()
         {
             if (!_ready || !isActiveAndEnabled || _dollarsLabel == null ||
@@ -64,56 +49,53 @@ namespace ShortStack
             _dollarsLabel.GetComponent<CurrencyValueToggle>()?.ApplyState();
             _gp.Toggle.ApplyState();
             _lega.Toggle.ApplyState();
-            MeasureGeometry();
+            _bitcoin.Toggle.ApplyState();
             RefreshLayout();
         }
 
+        [HideFromIl2Cpp]
         internal void Suspend()
         {
             _ready = false;
             if (_gp?.Root != null) _gp.Root.gameObject.SetActive(false);
             if (_lega?.Root != null) _lega.Root.gameObject.SetActive(false);
+            if (_bitcoin?.Root != null) _bitcoin.Root.gameObject.SetActive(false);
         }
 
+        [HideFromIl2Cpp]
         internal void UpdateDisplay(
             TMP_Text roublesLabel,
             TMP_Text eurosLabel,
             TMP_Text dollarsLabel,
             long count,
             long legaCount,
-            RectTransform nativeAnchor)
+            long bitcoinCount,
+            RectTransform balanceEdge)
         {
             if (roublesLabel == null || eurosLabel == null || dollarsLabel == null)
             {
                 return;
             }
 
-            bool initialize = _dollarsLabel != dollarsLabel || _coordinateSpace == null;
             _roublesLabel = roublesLabel;
             _eurosLabel = eurosLabel;
             _dollarsLabel = dollarsLabel;
-            _nativeAnchor = nativeAnchor;
-            if (initialize)
-            {
-                _coordinateSpace = transform as RectTransform ?? _dollarsLabel.rectTransform.parent as RectTransform;
-                _rowHeight = Mathf.Max(_dollarsLabel.rectTransform.rect.height,
-                    Mathf.Max(_eurosLabel.rectTransform.rect.height, _roublesLabel.rectTransform.rect.height));
-                Vector3 initial = GetRightCenterInCoordinateSpace(_dollarsLabel.rectTransform);
-                BindHorizontalAnchor(initial.x);
-                _centerOffset = initial.y - _coordinateSpace.rect.center.y;
-            }
+            _balanceEdge = balanceEdge;
+            if (_panel == null) _panel = GetComponent<RectTransform>();
+            if (_panelLayout == null) _panelLayout = GetComponent<HorizontalLayoutGroup>();
             if (_gp == null) _gp = CreateIconSlot("GP_Coins");
             if (_lega == null) _lega = CreateIconSlot("Lega_Medals");
+            if (_bitcoin == null) _bitcoin = CreateIconSlot("Bitcoins");
 
-            MeasureGeometry();
-            if (initialize) _measureFrames = 2;
             ConfigureSlot(_gp, count, "GP coins", Plugin.Settings.ShowGpCoins, Plugin.Settings.GpCoins);
             ConfigureSlot(_lega, legaCount, "Lega medals", Plugin.Settings.ShowLegaMedals, Plugin.Settings.LegaMedals);
+            ConfigureSlot(_bitcoin, bitcoinCount, "Bitcoins", Plugin.Settings.ShowBitcoins, Plugin.Settings.Bitcoins);
             RefreshIcons();
             RefreshLayout();
             _ready = true;
         }
 
+        [HideFromIl2Cpp]
         private void ConfigureSlot(IconSlot slot, long count, string name,
             ConfigEntry<bool> visible, ConfigEntry<bool> showExact)
         {
@@ -124,125 +106,109 @@ namespace ShortStack
                 name + ": " + exact, showExact, visible);
         }
 
-        private void BindHorizontalAnchor(float initialRight)
+        private void OnRectTransformDimensionsChange()
         {
-            var offer = GetComponentInParent<AddOfferWindow>();
-            if (offer != null && offer.WindowTransform != null)
-            {
-                _edgeFrame = offer.WindowTransform;
-                _canvasRect = null;
-                _anchor = new CurrencyRowAnchor(GetRightCenterInCoordinateSpace(_edgeFrame).x, initialRight);
-                return;
-            }
-
-            _edgeFrame = FindFixedFrame(out bool useGridEdge);
-            Canvas canvas = GetComponentInParent<Canvas>();
-            _canvasRect = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
-            _anchor = useGridEdge ? CurrencyRowAnchor.AtGridRight
-                : new CurrencyRowAnchor(GetRightCenterInCoordinateSpace(_edgeFrame).x, initialRight);
+            if (_ready) QueueMeasurement();
         }
 
-        private RectTransform FindFixedFrame(out bool useGridEdge)
+        private void OnDisable()
         {
-            useGridEdge = false;
-            var stash = GetComponentInParent<SimpleStashPanel>();
-            if (stash != null && stash._moneyCountPanel != null && stash._moneyCountPanel.gameObject == gameObject)
-            {
-                if (stash._stashScroll != null && stash._stashScroll.transform is RectTransform grid)
-                {
-                    useGridEdge = true;
-                    return grid;
-                }
-                if (stash.transform is RectTransform panel) return panel;
-            }
-
-            var trader = GetComponentInParent<TradingPlayerPanel>();
-            if (trader != null && trader.transform is RectTransform traderFrame) return traderFrame;
-            var flea = GetComponentInParent<RagfairScreen>();
-            if (flea != null && flea.transform is RectTransform fleaFrame) return fleaFrame;
-            return _coordinateSpace.parent as RectTransform ?? _coordinateSpace;
+            CancelMeasurement();
         }
 
-        private float ResolveRight()
+        [HideFromIl2Cpp]
+        private void QueueMeasurement()
         {
-            float frameRight = GetRightCenterInCoordinateSpace(_edgeFrame).x;
-            float canvasRight = _canvasRect != null && _canvasRect.rect.width > 0f
-                ? GetRightCenterInCoordinateSpace(_canvasRect).x : float.PositiveInfinity;
-            return _anchor.Resolve(frameRight, canvasRight);
+            if (_measurePending || _balanceEdge == null || !isActiveAndEnabled) return;
+            if (_afterLayout == null) _afterLayout = (Action)AfterLayout;
+            Canvas.add_willRenderCanvases(_afterLayout);
+            _measurePending = true;
         }
 
-        private void AlignRenderedRow()
+        [HideFromIl2Cpp]
+        private void CancelMeasurement()
         {
-            if (!_ready || _rightmost == null || _coordinateSpace == null || _edgeFrame == null ||
-                _roublesLabel == null || _eurosLabel == null || _dollarsLabel == null ||
-                !_rightmost.gameObject.activeInHierarchy || _edgeFrame.rect.width <= 0f) return;
-
-            float offset = CurrencyRowAnchor.Correction(ResolveRight(),
-                GetRightCenterInCoordinateSpace(_rightmost).x);
-            if (offset == 0f) return;
-
-            Vector3 delta = _coordinateSpace.TransformVector(new Vector3(offset, 0f, 0f));
-            Shift(_lega.Root, delta);
-            Shift(_gp.Root, delta);
-            Shift(_dollarsLabel.rectTransform, delta);
-            Shift(_eurosLabel.rectTransform, delta);
-            Shift(_roublesLabel.rectTransform, delta);
+            if (!_measurePending) return;
+            Canvas.remove_willRenderCanvases(_afterLayout);
+            _measurePending = false;
         }
 
-        private static void Shift(RectTransform rect, Vector3 delta)
+        [HideFromIl2Cpp]
+        private float? MeasureInset()
         {
-            if (rect != null && rect.gameObject.activeSelf) rect.position += delta;
+            if (_panel == null || _balanceEdge == null || !_balanceEdge.gameObject.activeInHierarchy)
+                return null;
+
+            Rect edge = _balanceEdge.rect;
+            Vector3 point = _balanceEdge.TransformPoint(new Vector3(edge.xMax, edge.center.y, 0f));
+            return CurrencyRowLayout.MeasureInset(_panel.rect.xMax, _panel.InverseTransformPoint(point).x, edge.width);
         }
 
-        private bool MeasureGeometry()
+        [HideFromIl2Cpp]
+        private void AfterLayout()
         {
-            float centerY = _nativeAnchor != null
-                ? GetRightCenterInCoordinateSpace(_nativeAnchor).y
-                : _coordinateSpace.rect.center.y + _centerOffset;
-            var endpoint = new Vector3(ResolveRight(), centerY, 0f);
-            float height = _nativeAnchor != null && _nativeAnchor.rect.height > 0f
-                ? _nativeAnchor.rect.height : _rowHeight;
-            bool changed = endpoint != _rightEndpoint || !Mathf.Approximately(height, _rowHeight);
-            _rightEndpoint = endpoint;
-            _rowHeight = height;
-            return changed;
+            CancelMeasurement();
+            if (!_ready || !isActiveAndEnabled) return;
+            float? inset = MeasureInset();
+            if (inset != _lastInset) ApplyLayout(inset);
         }
 
+        [HideFromIl2Cpp]
         private void RefreshLayout()
         {
-            float iconSize = Mathf.Clamp(_dollarsLabel.fontSize * 1.1f, MinimumIconSize, MaximumIconSize);
-            _rightmost = null;
-            var layout = new CurrencyRowLayout(_rightEndpoint.x);
-            LayoutIconSlot(_lega, ref layout, iconSize);
-            LayoutIconSlot(_gp, ref layout, iconSize);
-            LayoutNativeLabel(_dollarsLabel, ref layout);
-            LayoutNativeLabel(_eurosLabel, ref layout);
-            LayoutNativeLabel(_roublesLabel, ref layout);
+            ApplyLayout(MeasureInset());
+            QueueMeasurement();
         }
 
-        private void LayoutIconSlot(IconSlot slot, ref CurrencyRowLayout layout, float iconSize)
+        [HideFromIl2Cpp]
+        private void ApplyLayout(float? inset)
         {
-            bool visible = slot.Root.gameObject.activeSelf;
-            if (visible) slot.Label.margin = Vector4.zero;
-            float width = visible ? iconSize + GapAfterIcon + PreferredWidth(slot.Label) : 0f;
-            float? right = layout.Place(visible, width);
-            if (!right.HasValue) return;
+            _lastInset = inset;
+            float iconSize = Mathf.Clamp(_dollarsLabel.fontSize * 1.1f, MinimumIconSize, MaximumIconSize);
+            ReadOnlySpan<float> widths = stackalloc float[]
+            {
+                MeasureIcon(_bitcoin, iconSize),
+                MeasureIcon(_lega, iconSize),
+                MeasureIcon(_gp, iconSize),
+                MeasureLabel(_dollarsLabel),
+                MeasureLabel(_eurosLabel),
+                MeasureLabel(_roublesLabel)
+            };
 
-            slot.Label.margin = new Vector4(iconSize + GapAfterIcon, 0f, 0f, 0f);
-            SizeAndPlaceRightAnchored(slot.Root, right.Value, width);
-            slot.Icon.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, iconSize);
-            slot.Icon.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, iconSize);
+            var padding = _panelLayout != null ? _panelLayout.padding : null;
+            bool centered = _panelLayout != null && _panelLayout.childAlignment == TextAnchor.MiddleCenter;
+            var layout = new CurrencyRowLayout(centered, padding?.left ?? 0, padding?.right ?? 0,
+                padding?.top ?? 0, padding?.bottom ?? 0, widths, inset);
+
+            Place(_bitcoin.Root, widths[0], ref layout);
+            Place(_lega.Root, widths[1], ref layout);
+            Place(_gp.Root, widths[2], ref layout);
+            Place(_dollarsLabel.rectTransform, widths[3], ref layout);
+            Place(_eurosLabel.rectTransform, widths[4], ref layout);
+            Place(_roublesLabel.rectTransform, widths[5], ref layout);
         }
 
+        [HideFromIl2Cpp]
+        private static float MeasureIcon(IconSlot slot, float iconSize)
+        {
+            if (!slot.Root.gameObject.activeSelf) return 0f;
+            slot.Label.margin = Vector4.zero;
+            float width = iconSize + GapAfterIcon + PreferredWidth(slot.Label);
+            slot.Label.margin = new Vector4(iconSize + GapAfterIcon, 0f, 0f, 0f);
+            slot.Icon.rectTransform.sizeDelta = new Vector2(iconSize, iconSize);
+            return width;
+        }
+
+        [HideFromIl2Cpp]
         private IconSlot CreateIconSlot(string name)
         {
             var slot = new IconSlot();
             GameObject rootObject = new GameObject(
                 "ShortStack_" + name,
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(TextMeshProUGUI),
-                typeof(LayoutElement));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<CanvasRenderer>(),
+                Il2CppType.Of<TextMeshProUGUI>(),
+                Il2CppType.Of<LayoutElement>());
             rootObject.layer = _dollarsLabel.gameObject.layer;
             rootObject.transform.SetParent(_dollarsLabel.transform.parent, worldPositionStays: false);
             rootObject.transform.SetSiblingIndex(_dollarsLabel.transform.GetSiblingIndex() + 1);
@@ -262,9 +228,9 @@ namespace ShortStack
 
             GameObject iconObject = new GameObject(
                 name + "_Icon",
-                typeof(RectTransform),
-                typeof(CanvasRenderer),
-                typeof(Image));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<CanvasRenderer>(),
+                Il2CppType.Of<Image>());
             iconObject.layer = rootObject.layer;
             iconObject.transform.SetParent(slot.Root, worldPositionStays: false);
 
@@ -281,6 +247,7 @@ namespace ShortStack
             return slot;
         }
 
+        [HideFromIl2Cpp]
         private static void CopyTextAppearance(TMP_Text source, TMP_Text target)
         {
             target.font = source.font;
@@ -294,53 +261,47 @@ namespace ShortStack
             target.richText = source.richText;
         }
 
-        private void LayoutNativeLabel(TMP_Text label, ref CurrencyRowLayout layout)
+        [HideFromIl2Cpp]
+        private static float MeasureLabel(TMP_Text label)
         {
-            bool visible = label.gameObject.activeSelf;
-            float width = visible ? PreferredWidth(label) : 0f;
-            float? right = layout.Place(visible, width);
-            if (!right.HasValue) return;
-
+            if (!label.gameObject.activeSelf) return 0f;
             label.alignment = TextAlignmentOptions.MidlineRight;
-            RectTransform rect = label.rectTransform;
-            LayoutElement layoutElement = rect.GetComponent<LayoutElement>();
-            if (layoutElement == null)
-            {
-                layoutElement = rect.gameObject.AddComponent<LayoutElement>();
-            }
-
-            layoutElement.ignoreLayout = true;
-            SizeAndPlaceRightAnchored(rect, right.Value, width);
+            var element = label.GetComponent<LayoutElement>();
+            if (element == null) element = label.gameObject.AddComponent<LayoutElement>();
+            element.ignoreLayout = true;
+            return Mathf.Max(1f, PreferredWidth(label));
         }
 
-        private void SizeAndPlaceRightAnchored(RectTransform rect, float right, float width)
+        [HideFromIl2Cpp]
+        private static void Place(RectTransform rect, float width, ref CurrencyRowLayout layout)
         {
-            if (_rightmost == null) _rightmost = rect;
+            float? right = layout.Place(width);
+            if (!right.HasValue) return;
             rect.pivot = new Vector2(1f, 0.5f);
-            rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1f, width));
-            rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(1f, _rowHeight));
-            rect.position = _coordinateSpace.TransformPoint(new Vector3(right, _rightEndpoint.y, 0f));
+            rect.anchorMin = new Vector2(layout.AnchorX, 0f);
+            rect.anchorMax = new Vector2(layout.AnchorX, 1f);
+            rect.sizeDelta = new Vector2(width, layout.HeightDelta);
+            rect.anchoredPosition = new Vector2(right.Value, layout.CenterY);
         }
 
-        private Vector3 GetRightCenterInCoordinateSpace(RectTransform rect)
-        {
-            Vector3 rightCenterWorld = rect.TransformPoint(new Vector3(rect.rect.xMax, rect.rect.center.y, 0f));
-            return _coordinateSpace.InverseTransformPoint(rightCenterWorld);
-        }
-
+        [HideFromIl2Cpp]
         private static float PreferredWidth(TMP_Text label)
         {
             return Mathf.Ceil(label.GetPreferredValues(label.text).x);
         }
 
+        [HideFromIl2Cpp]
         private void RefreshIcons()
         {
             _gp?.SetIcon(CurrencyIconCache.Gp.Icon);
             _lega?.SetIcon(CurrencyIconCache.Lega.Icon);
+            _bitcoin?.SetIcon(CurrencyIconCache.Bitcoin.Icon);
         }
 
         private void OnDestroy()
         {
+            CancelMeasurement();
+            _afterLayout = null;
             Plugin.DisplaySettingsChanged -= RefreshSettings;
             CurrencyIconCache.IconReady -= RefreshIcons;
         }
@@ -354,6 +315,7 @@ namespace ShortStack
 
             internal void SetIcon(Sprite sprite)
             {
+                if (Icon == null) return;
                 Icon.sprite = sprite;
                 Icon.enabled = sprite != null;
             }

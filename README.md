@@ -1,6 +1,6 @@
 # ShortStack
 
-ShortStack is a small qol mod that makes large currency balances easier to read anywhere where your currency is displayed.
+ShortStack is a small qol mod that makes large currency values easier to read anywhere where your currency is displayed.
 
 A balance of `12,363,567` roubles appears as `12.3 M`. Hover over it to see the exact amount, or left click it to display the full value.
 
@@ -8,21 +8,19 @@ A balance of `12,363,567` roubles appears as `12.3 M`. Hover over it to see the 
 
 - Shorten thousands, millions, and billions using `k`, `M`, and `B`.
 - Show or hide roubles, euros, dollars, GP coins, and Lega medals individually.
-- Remembers your display preferences across screens and game restarts.
+- Remembers your display preferences across different screens and game restarts.
 
 ## Usage
 
 - Hover over a shortened balance to see its exact value.
 - Left click a balance to switch between short and full values for that currency.
-- Highly configurable in the F12 menu.
+- Fully configurable in the F12 menu.
 
 ## Known Limitations
 
 - Large balances or extra currencies can overlap nearby controls/UI.
 
 ## Installation
-
-ShortStack supports SPT 4.1.x and was tested on SPT 4.1.6.
 
 - Drag the BepInEx folder directly into your SPT root directory.
 
